@@ -33,6 +33,8 @@
   const LEVELS = [
     {
       name: "Calibration",
+      timeLimit: null,
+      shiftInterval: 0,
       map: [
         "################",
         "#......H.......#",
@@ -46,14 +48,16 @@
       ]
     },
     {
-      name: "The Pillar",
+      name: "Shifting Pillar",
+      timeLimit: 45,
+      shiftInterval: 3,
       map: [
         "################",
         "#T.............#",
         "#...B..##......#",
-        "#......##..B...#",
+        "#......SS..B...#",
         "#...P..##......#",
-        "#......##....T.#",
+        "#......SS....T.#",
         "#..............#",
         "#..............#",
         "################"
@@ -96,6 +100,7 @@
   let polarity = "attract"; // "attract" | "repel"
 
   let walls = [];
+  let shiftingWalls = [];
   let targets = [];
   let hazards = [];
   let blocks = [];
@@ -142,6 +147,7 @@
     levelIndex = index;
     const def = LEVELS[levelIndex];
     walls = [];
+    shiftingWalls = [];
     targets = [];
     hazards = [];
     blocks = [];
@@ -150,6 +156,11 @@
     moves = 0;
     levelElapsed = 0;
     levelCleared = false;
+    pendingPulse = false;
+    shakeTime = 0;
+    pulseFlash = 0;
+    statusBanner.life = 0;
+    keys.clear();
     polarity = "attract";
 
     for (let r = 0; r < ROWS; r++) {
@@ -164,6 +175,16 @@
             reset: { c, r, x: c * TILE, y: r * TILE, state: "idle" },
             c,
             r
+          });
+        } else if (ch === "S") {
+          shiftingWalls.push({
+            position: { c, r, x: c * TILE, y: r * TILE },
+            shape: "rounded-rect",
+            state: "closed",
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "closed" },
+            c,
+            r,
+            closed: true
           });
         } else if (ch === "T") {
           const targetNum = targets.length + 1;
@@ -251,7 +272,13 @@
     ).length;
     levelDisplay.textContent = `${levelIndex + 1} / ${LEVELS.length}`;
     goalDisplay.textContent = `${filled} / ${targets.length}`;
-    timeDisplay.textContent = formatTime(levelElapsed);
+    const def = LEVELS[levelIndex];
+    if (def.timeLimit) {
+      const remaining = Math.max(0, def.timeLimit - levelElapsed);
+      timeDisplay.textContent = formatTime(remaining);
+    } else {
+      timeDisplay.textContent = formatTime(levelElapsed);
+    }
     movesDisplay.textContent = String(moves);
     polarityDisplay.textContent = polarity.toUpperCase();
     polarityBtn.classList.toggle("attract", polarity === "attract");
@@ -277,7 +304,8 @@
   }
   function isWall(c, r) {
     if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
-    return walls.some((w) => w.c === c && w.r === r);
+    if (walls.some((w) => w.c === c && w.r === r)) return true;
+    return shiftingWalls.some((sw) => sw.closed && sw.c === c && sw.r === r);
   }
 
   function getBlockAt(c, r) {
@@ -451,6 +479,15 @@
         color,
         life: 1.4
       };
+      // Shift stage geometry every shiftInterval pulses on Level 2+
+      const def = LEVELS[levelIndex];
+      if (def.shiftInterval > 0 && moves % def.shiftInterval === 0) {
+        for (const sw of shiftingWalls) {
+          sw.closed = !sw.closed;
+          sw.state = sw.closed ? "closed" : "open";
+        }
+        statusBanner = { text: "STAGE SHIFTED!", color: "#a78bfa", life: 1.4 };
+      }
       updateHUD();
       checkWin();
     } else if (blockedAny) {
@@ -724,7 +761,22 @@
 
     if (mode === "playing" && !levelCleared) {
       levelElapsed += dt;
-      timeDisplay.textContent = formatTime(levelElapsed);
+      const def = LEVELS[levelIndex];
+      if (def.timeLimit) {
+        const remaining = Math.max(0, def.timeLimit - levelElapsed);
+        timeDisplay.textContent = formatTime(remaining);
+        if (remaining <= 0) {
+          mode = "menu";
+          showOverlay(
+            "TIME EXPIRED",
+            `The magnetic containment field collapsed on <strong>${def.name}</strong>.`,
+            "Retry Level"
+          );
+          return;
+        }
+      } else {
+        timeDisplay.textContent = formatTime(levelElapsed);
+      }
       if (pendingPulse) {
         pendingPulse = false;
         processMagneticForceInUpdate();
@@ -986,6 +1038,29 @@
 
       ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
       ctx.fillRect(x + 6, y + 5, TILE - 12, 4);
+    }
+
+    // Shifting Stage Geometry (Level 2+)
+    for (const sw of shiftingWalls) {
+      const x = sw.c * TILE;
+      const y = sw.r * TILE;
+      ctx.save();
+      drawRoundedRect(x + 4, y + 4, TILE - 8, TILE - 8, 8);
+      if (sw.closed) {
+        ctx.fillStyle = "#3b2f5c";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#a78bfa";
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = "rgba(167, 139, 250, 0.08)";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = "rgba(167, 139, 250, 0.5)";
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Metal Blocks (distinct idle / selected / completed states)
