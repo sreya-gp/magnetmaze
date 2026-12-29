@@ -3,6 +3,8 @@
   const ctx = canvas.getContext("2d");
 
   const levelDisplay = document.getElementById("levelDisplay");
+  const goalDisplay = document.getElementById("goalDisplay");
+  const timeDisplay = document.getElementById("timeDisplay");
   const movesDisplay = document.getElementById("movesDisplay");
   const polarityBtn = document.getElementById("polarityBtn");
   const polarityDisplay = document.getElementById("polarityDisplay");
@@ -105,6 +107,7 @@
   let pulseFlash = 0;
   let lastTime = 0;
   let elapsed = 0;
+  let levelElapsed = 0;
   let hoverTile = null;
   let firstSuccess = false;
   let pendingPulse = false;
@@ -145,6 +148,7 @@
     particles = [];
     rings = [];
     moves = 0;
+    levelElapsed = 0;
     levelCleared = false;
     polarity = "attract";
 
@@ -234,12 +238,25 @@
     updateHUD();
   }
 
+  function formatTime(sec) {
+    const total = Math.floor(sec);
+    const m = String(Math.floor(total / 60)).padStart(2, "0");
+    const s = String(total % 60).padStart(2, "0");
+    return `${m}:${s}`;
+  }
+
   function updateHUD() {
+    const filled = targets.filter((t) =>
+      blocks.some((b) => b.c === t.c && b.r === t.r)
+    ).length;
     levelDisplay.textContent = `${levelIndex + 1} / ${LEVELS.length}`;
+    goalDisplay.textContent = `${filled} / ${targets.length}`;
+    timeDisplay.textContent = formatTime(levelElapsed);
     movesDisplay.textContent = String(moves);
     polarityDisplay.textContent = polarity.toUpperCase();
     polarityBtn.classList.toggle("attract", polarity === "attract");
     polarityBtn.classList.toggle("repel", polarity === "repel");
+    polarityBtn.classList.toggle("neutral", polarity === "neutral");
   }
 
   function getSpriteBounds(c, r, inset = 6) {
@@ -305,12 +322,13 @@
   function setPolarity(next) {
     polarity = next;
     updateHUD();
-    spawnRing(
-      player.x + TILE / 2,
-      player.y + TILE / 2,
-      polarity === "attract" ? "#38bdf8" : "#f87171",
-      polarity
-    );
+    const color =
+      polarity === "attract"
+        ? "#38bdf8"
+        : polarity === "repel"
+        ? "#f87171"
+        : "#94a3b8";
+    spawnRing(player.x + TILE / 2, player.y + TILE / 2, color, polarity);
   }
 
   function togglePolarity() {
@@ -340,6 +358,7 @@
       t.position = { ...t.reset };
     }
     moves = 0;
+    levelElapsed = 0;
     levelCleared = false;
     polarity = "attract";
     particles = [];
@@ -391,6 +410,10 @@
   }
 
   function processMagneticForceInUpdate() {
+    if (polarity === "neutral") {
+      statusBanner = { text: "NEUTRAL: Magnet off", color: "#94a3b8", life: 1.0 };
+      return { movedAny: false, blockedAny: false };
+    }
     const color = polarity === "attract" ? "#38bdf8" : "#f87171";
     const aligned = findAlignedBlocks();
     let movedAny = false;
@@ -644,6 +667,9 @@
       } else if (k === "r") {
         actionSetPolarity("repel");
         actionPulse();
+      } else if (k === " ") {
+        actionSetPolarity("neutral");
+        statusBanner = { text: "NEUTRAL: Magnet off", color: "#94a3b8", life: 1.0 };
       } else if (k === "p") {
         actionTogglePolarity();
       }
@@ -694,6 +720,8 @@
     if (statusBanner.life > 0) statusBanner.life = Math.max(0, statusBanner.life - dt);
 
     if (mode === "playing") {
+      levelElapsed += dt;
+      timeDisplay.textContent = formatTime(levelElapsed);
       if (pendingPulse) {
         pendingPulse = false;
         processMagneticForceInUpdate();
@@ -895,9 +923,14 @@
     ctx.restore();
     }
 
-    // Magnetic field tethers
-    const fieldColor = polarity === "attract" ? "#38bdf8" : "#f87171";
-    const aligned = findAlignedBlocks();
+    // Magnetic field tethers (hidden when neutral)
+    const fieldColor =
+      polarity === "attract"
+        ? "#38bdf8"
+        : polarity === "repel"
+        ? "#f87171"
+        : "#94a3b8";
+    const aligned = polarity === "neutral" ? [] : findAlignedBlocks();
     const px = player.x + TILE / 2;
     const py = player.y + TILE / 2;
 
@@ -1093,7 +1126,11 @@
     ctx.font = "bold 13px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(polarity === "attract" ? "S" : "N", px, py + 1);
+    ctx.fillText(
+      polarity === "attract" ? "S" : polarity === "repel" ? "N" : "0",
+      px,
+      py + 1
+    );
 
     // Particles
     for (const p of particles) {

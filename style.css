@@ -133,6 +133,15 @@ body {
   color: var(--repel);
 }
 
+.pill.polarity.neutral {
+  border-color: var(--panel-border);
+  box-shadow: none;
+}
+
+.pill.polarity.neutral .value {
+  color: var(--muted);
+}
+
 .actions {
   display: flex;
   gap: 8px;
