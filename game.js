@@ -149,18 +149,72 @@
       for (let c = 0; c < COLS; c++) {
         const ch = row[c];
         if (ch === "#") {
-          walls.push({ c, r });
+          walls.push({
+            position: { c, r, x: c * TILE, y: r * TILE },
+            shape: "rounded-rect",
+            state: "idle",
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "idle" },
+            c,
+            r
+          });
         } else if (ch === "T") {
-          targets.push({ c, r });
+          const targetNum = targets.length + 1;
+          targets.push({
+            id: targetNum,
+            label: `Target ${targetNum}`,
+            position: { c, r, x: c * TILE, y: r * TILE },
+            shape: "rounded-rect",
+            state: "idle",
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "idle" },
+            c,
+            r
+          });
         } else if (ch === "H") {
-          hazards.push({ c, r, active: false });
+          hazards.push({
+            position: { c, r, x: c * TILE, y: r * TILE },
+            shape: "rounded-rect",
+            state: "inactive",
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "inactive" },
+            c,
+            r,
+            active: false
+          });
         } else if (ch === "B") {
-          blocks.push({ c, r, x: c * TILE, y: r * TILE });
+          blocks.push({
+            position: { c, r, x: c * TILE, y: r * TILE },
+            shape: "rounded-rect",
+            state: "idle",
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "idle" },
+            c,
+            r,
+            x: c * TILE,
+            y: r * TILE
+          });
         } else if (ch === "*") {
-          targets.push({ c, r });
-          blocks.push({ c, r, x: c * TILE, y: r * TILE });
+          targets.push({
+            position: { c, r, x: c * TILE, y: r * TILE },
+            shape: "rounded-rect",
+            state: "completed",
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "completed" },
+            c,
+            r
+          });
+          blocks.push({
+            position: { c, r, x: c * TILE, y: r * TILE },
+            shape: "rounded-rect",
+            state: "completed",
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "completed" },
+            c,
+            r,
+            x: c * TILE,
+            y: r * TILE
+          });
         } else if (ch === "P") {
           player = {
+            position: { c, r, x: c * TILE, y: r * TILE },
+            shape: "circle",
+            state: "idle",
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "idle" },
             gx: c,
             gy: r,
             x: c * TILE,
@@ -228,8 +282,8 @@
     });
   }
 
-  function togglePolarity() {
-    polarity = polarity === "attract" ? "repel" : "attract";
+  function setPolarity(next) {
+    polarity = next;
     updateHUD();
     spawnRing(
       player.x + TILE / 2,
@@ -238,6 +292,52 @@
       polarity
     );
   }
+
+  function togglePolarity() {
+    setPolarity(polarity === "attract" ? "repel" : "attract");
+  }
+
+  function resetLevelObjects() {
+    player.gx = player.reset.c;
+    player.gy = player.reset.r;
+    player.x = player.reset.x;
+    player.y = player.reset.y;
+    player.state = player.reset.state;
+    player.position = { ...player.reset };
+
+    for (const b of blocks) {
+      b.c = b.reset.c;
+      b.r = b.reset.r;
+      b.x = b.reset.x;
+      b.y = b.reset.y;
+      b.state = b.reset.state;
+      b.position = { ...b.reset };
+    }
+    for (const t of targets) {
+      t.c = t.reset.c;
+      t.r = t.reset.r;
+      t.state = t.reset.state;
+      t.position = { ...t.reset };
+    }
+    moves = 0;
+    polarity = "attract";
+    particles = [];
+    rings = [];
+    updateHUD();
+  }
+
+  // Expose helper to verify that reset reproduces the opening arrangement
+  window.verifyResetArrangement = function () {
+    const okPlayer =
+      player.gx === player.reset.c &&
+      player.gy === player.reset.r &&
+      player.state === player.reset.state;
+    const okBlocks = blocks.every(
+      (b) => b.c === b.reset.c && b.r === b.reset.r && b.state === b.reset.state
+    );
+    const okTargets = targets.every((t) => t.state === t.reset.state);
+    return { ok: okPlayer && okBlocks && okTargets, okPlayer, okBlocks, okTargets };
+  };
 
   function findAlignedBlocks() {
     const dirs = [
@@ -397,12 +497,12 @@
     }
 
     if (!keys.has(k)) {
-      if (k === " ") {
+      if (k === "a") {
+        setPolarity("attract");
         triggerMagnetPulse();
-      } else if (k === "q" || k === "shift" || k === "e") {
-        togglePolarity();
       } else if (k === "r") {
-        loadLevel(levelIndex);
+        setPolarity("repel");
+        triggerMagnetPulse();
       }
     }
 
@@ -428,7 +528,7 @@
     if (mode === "playing") togglePolarity();
   });
   restartBtn.addEventListener("click", () => {
-    loadLevel(levelIndex);
+    resetLevelObjects();
     if (mode !== "playing") {
       mode = "playing";
       hideOverlay();
@@ -444,20 +544,42 @@
     if (mode === "playing") {
       player.cooldown = Math.max(0, player.cooldown - dt);
       if (player.cooldown <= 0) {
-        if (keys.has("arrowup") || keys.has("w")) tryMovePlayer(0, -1);
-        else if (keys.has("arrowdown") || keys.has("s")) tryMovePlayer(0, 1);
-        else if (keys.has("arrowleft") || keys.has("a")) tryMovePlayer(-1, 0);
-        else if (keys.has("arrowright") || keys.has("d")) tryMovePlayer(1, 0);
+        if (keys.has("arrowup")) tryMovePlayer(0, -1);
+        else if (keys.has("arrowdown")) tryMovePlayer(0, 1);
+        else if (keys.has("arrowleft")) tryMovePlayer(-1, 0);
+        else if (keys.has("arrowright")) tryMovePlayer(1, 0);
       }
     }
 
     const lerp = Math.min(1, dt * 15);
     player.x += (player.gx * TILE - player.x) * lerp;
     player.y += (player.gy * TILE - player.y) * lerp;
+    player.position.c = player.gx;
+    player.position.r = player.gy;
+    player.position.x = player.x;
+    player.position.y = player.y;
+
+    const alignedSet = new Set(findAlignedBlocks().map((item) => item.block));
+    player.state = pulseFlash > 0.1 || (hoverTile && hoverTile.c === player.gx && hoverTile.r === player.gy)
+      ? "selected"
+      : "idle";
 
     for (const b of blocks) {
       b.x += (b.c * TILE - b.x) * lerp;
       b.y += (b.r * TILE - b.y) * lerp;
+      b.position.c = b.c;
+      b.position.r = b.r;
+      b.position.x = b.x;
+      b.position.y = b.y;
+      const onTarget = targets.some((t) => t.c === b.c && t.r === b.r);
+      const isHovered = hoverTile && hoverTile.c === b.c && hoverTile.r === b.r;
+      b.state = onTarget ? "completed" : alignedSet.has(b) || isHovered ? "selected" : "idle";
+    }
+
+    for (const t of targets) {
+      const hasBlock = blocks.some((b) => b.c === t.c && b.r === t.r);
+      const isHovered = hoverTile && hoverTile.c === t.c && hoverTile.r === t.r;
+      t.state = hasBlock ? "completed" : isHovered ? "selected" : "idle";
     }
 
     for (let i = particles.length - 1; i >= 0; i--) {
@@ -557,29 +679,44 @@
       ctx.fillText("OFF", x + s / 2, y + s / 2);
     }
 
-    // Targets
+    // Targets (distinct idle / selected / completed states)
     for (const t of targets) {
       const cx = t.c * TILE + TILE / 2;
       const cy = t.r * TILE + TILE / 2;
-      const active = blocks.some((b) => b.c === t.c && b.r === t.r);
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4);
 
       ctx.save();
       drawRoundedRect(t.c * TILE + 8, t.r * TILE + 8, TILE - 16, TILE - 16, 10);
-      ctx.fillStyle = active
-        ? "rgba(245, 158, 11, 0.25)"
-        : `rgba(245, 158, 11, ${0.08 + pulse * 0.06})`;
+      if (t.state === "completed") {
+        ctx.fillStyle = "rgba(245, 158, 11, 0.28)";
+        ctx.setLineDash([]);
+        ctx.strokeStyle = "#fef3c7";
+        ctx.lineWidth = 2.5;
+      } else if (t.state === "selected") {
+        ctx.fillStyle = "rgba(245, 158, 11, 0.16)";
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 2.5;
+      } else {
+        ctx.fillStyle = `rgba(245, 158, 11, ${0.07 + pulse * 0.05})`;
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.65)";
+        ctx.lineWidth = 2;
+      }
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.setLineDash(active ? [] : [6, 5]);
-      ctx.strokeStyle = active ? "#fbbf24" : "rgba(245, 158, 11, 0.7)";
       ctx.stroke();
 
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(cx, cy, active ? 7 : 5, 0, Math.PI * 2);
-      ctx.fillStyle = active ? "#fde68a" : "#f59e0b";
+      ctx.arc(cx, cy, t.state === "completed" ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = t.state === "completed" ? "#fde68a" : "#f59e0b";
       ctx.fill();
+
+      ctx.fillStyle = t.state === "completed" ? "#fef3c7" : "#fbbf24";
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(t.label || `Target ${t.id || ""}`, cx, t.r * TILE + 5);
       ctx.restore();
     }
 
@@ -621,30 +758,46 @@
       ctx.fillRect(x + 6, y + 5, TILE - 12, 4);
     }
 
-    // Metal Blocks
+    // Metal Blocks (distinct idle / selected / completed states)
     for (const b of blocks) {
-      const onTarget = targets.some((t) => t.c === b.c && t.r === b.r);
       const x = b.x + 6;
       const y = b.y + 6;
       const s = TILE - 12;
 
       const grad = ctx.createLinearGradient(x, y, x + s, y + s);
-      if (onTarget) {
+      if (b.state === "completed") {
         grad.addColorStop(0, "#fbbf24");
         grad.addColorStop(1, "#b45309");
+      } else if (b.state === "selected") {
+        grad.addColorStop(0, "#cbd5e1");
+        grad.addColorStop(1, "#64748b");
       } else {
         grad.addColorStop(0, "#94a3b8");
         grad.addColorStop(1, "#475569");
       }
 
+      ctx.save();
+      if (b.state === "selected") {
+        ctx.shadowColor = fieldColor;
+        ctx.shadowBlur = 14;
+      } else if (b.state === "completed") {
+        ctx.shadowColor = "#fbbf24";
+        ctx.shadowBlur = 12;
+      }
       drawRoundedRect(x, y, s, s, 9);
       ctx.fillStyle = grad;
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = onTarget ? "#fef3c7" : "#cbd5e1";
+      ctx.lineWidth = b.state === "selected" ? 3 : 2;
+      ctx.strokeStyle =
+        b.state === "completed"
+          ? "#fef3c7"
+          : b.state === "selected"
+          ? fieldColor
+          : "#cbd5e1";
       ctx.stroke();
+      ctx.restore();
 
-      ctx.fillStyle = onTarget ? "#78350f" : "#1e293b";
+      ctx.fillStyle = b.state === "completed" ? "#78350f" : "#1e293b";
       const inset = 9;
       ctx.beginPath();
       ctx.arc(x + inset, y + inset, 2.5, 0, Math.PI * 2);
@@ -653,7 +806,7 @@
       ctx.arc(x + s - inset, y + s - inset, 2.5, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = onTarget ? "#fef3c7" : "#e2e8f0";
+      ctx.strokeStyle = b.state === "completed" ? "#fef3c7" : "#e2e8f0";
       ctx.lineWidth = 2;
       ctx.strokeRect(x + s / 2 - 7, y + s / 2 - 7, 14, 14);
     }
@@ -704,7 +857,7 @@
 
     // First-interaction hint (removed permanently after the first successful block move)
     if (mode === "playing" && !firstSuccess && aligned.length > 0) {
-      const hintText = "SPACE / Click to pull block";
+      const hintText = "Press A to pull · R to push";
       const hx = (player.x + aligned[0].block.x + TILE) / 2;
       const hy = Math.min(player.y, aligned[0].block.y) - 18;
       ctx.save();
