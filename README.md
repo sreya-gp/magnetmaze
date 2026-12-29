@@ -15,3 +15,15 @@ Verified from a fresh load of Level 1 (`Calibration`, `16×9` grid, `960×540` l
 | 6. Solve `Target 1` | Press `D` (Repel) × 4 | Block 1 slides `(9, 2) → (13, 2)` onto `Target 1` (`completed` amber state). `GOAL: 1 / 2`. |
 | 7. Neutralize & Reposition | Press `Space` (Neutral), then `ArrowDown` × 4, `ArrowLeft` × 1 | Magnet turns `NEUTRAL` (`0`), emitter moves to `(3, 6)` without disturbing Block 1. |
 | 8. Solve `Target 2` & Win | Press `A` (Attract) × 5 | Block 2 slides `(9, 6) → (4, 6)` onto `Target 2`. `GOAL: 2 / 2`, `TIME` and `PULSES` freeze, and **LEVEL 1 CLEARED** overlay appears. |
+
+
+## Level 1 → Level 2 Sequence & Boundary Verification
+
+| Check | Scope / Input | Result |
+|---|---|---|
+| Syntax & Static Check | `node --check game.js` | **Passed** (exit code 0). |
+| Pointer Corner Mapping | `1280×720` & `640×360` bounding rects | **Passed** (`(0,0)`, `(960,0)`, `(0,540)`, `(960,540)`). |
+| Level 1 → Level 2 Transition | Clear Level 1 → Click **Next Level** | **Verified in code**: `handleStartButton()` advances `levelIndex` to `1` (`Shifting Pillar`, `timeLimit: 60`, `shiftInterval: 2`). |
+| Keyboard & Pointer Boundary Cases | `e.repeat` held key, 2px near-miss outside sprite bounds, wall-adjacent block | **Verified in code**: `!e.repeat` blocks double credit; `pointInBounds()` returns `false` 2px outside; `isOccupied()` blocks wall-adjacent movement. |
+| Failure & 3 Restarts | Level 2 `00:00` timeout → **Retry Level**; `R` key; **Retry** button | **Verified in code**: `levelFailed` shows `TIME EXPIRED` with remaining target count; `resetLevelObjects()` restores `player`, `blocks`, `targets`, `shiftingWalls`, `levelElapsed`, and clears `levelFailed`/`levelCleared`. |
+| Live Browser Audio & Visual Render | Web Audio `AudioContext` playback & live canvas paint | **Unrun in CLI** (requires interactive browser session). |
