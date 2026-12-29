@@ -14,7 +14,6 @@
   const overlay = document.getElementById("overlay");
   const overlayTitle = document.getElementById("overlayTitle");
   const overlayDesc = document.getElementById("overlayDesc");
-  const pointerReadout = document.getElementById("pointerReadout");
 
   // 960 x 540 logical canvas mapped cleanly to 16 x 9 tiles of 60px
   const LOGICAL_WIDTH = 960;
@@ -775,12 +774,10 @@
     } else {
       hoverTile = null;
     }
-    pointerReadout.textContent = `PTR: ${Math.round(p.x)} , ${Math.round(p.y)}`;
   });
 
   canvas.addEventListener("pointerleave", () => {
     hoverTile = null;
-    pointerReadout.textContent = "PTR: — , —";
   });
 
   canvas.addEventListener("pointerdown", (e) => {

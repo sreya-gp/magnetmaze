@@ -27,3 +27,26 @@ Verified from a fresh load of Level 1 (`Calibration`, `16×9` grid, `960×540` l
 | Keyboard & Pointer Boundary Cases | `e.repeat` held key, 2px near-miss outside sprite bounds, wall-adjacent block | **Verified in code**: `!e.repeat` blocks double credit; `pointInBounds()` returns `false` 2px outside; `isOccupied()` blocks wall-adjacent movement. |
 | Failure & 3 Restarts | Level 2 `00:00` timeout → **Retry Level**; `R` key; **Retry** button | **Verified in code**: `levelFailed` shows `TIME EXPIRED` with remaining target count; `resetLevelObjects()` restores `player`, `blocks`, `targets`, `shiftingWalls`, `levelElapsed`, and clears `levelFailed`/`levelCleared`. |
 | Live Browser Audio & Visual Render | Web Audio `AudioContext` playback & live canvas paint | **Unrun in CLI** (requires interactive browser session). |
+
+
+## Static Release Notes
+
+### Controls
+- **Arrow Keys** (or click an adjacent tile): Move magnetic emitter
+- **`A`**: Set **Attract** & pull aligned metal block toward emitter
+- **`D`**: Set **Repel** & push aligned metal block away from emitter
+- **`Space`**: Set **Neutral** (disable magnetic field to reposition freely)
+- **`P`** (or click emitter / **POLARITY** badge): Toggle polarity
+- **`R`** (or **Retry**): Clean reset of current level
+- **Sound: ON / OFF**: Mute or unmute synthesized Web Audio cues
+
+### Winning Steps
+- **Level 1 (`Calibration`):** Push Block 1 onto `Target 1` with `D`, press `Space` to neutralize, move to row 6, and pull Block 2 onto `Target 2` with `A`.
+- **Level 2 (`Shifting Pillar`):** Time pulses around the 2-pulse shifting gates (`WARNING` → `ACTIVE`/`RECOVERY`) within the `00:60` countdown to route both blocks onto `Target 1` and `Target 2`.
+
+### AI Assistance & Team Changes
+- Built with AI assistance for HTML5 Canvas rendering, grid/sprite-bounds collision, unified keyboard/pointer input, Level 1 & Level 2 mechanics, Web Audio synthesis, and `prefers-reduced-motion` support.
+- All assets use relative paths (`index.html`, `style.css`, `game.js`) with no external dependencies or debug overlays.
+
+### Open Issues
+- None blocking static release; live browser Web Audio and visual playthrough remain to be spot-checked in a browser window.
