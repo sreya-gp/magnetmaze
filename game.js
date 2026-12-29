@@ -836,7 +836,9 @@
   });
 
   function handleStartButton() {
-    if (mode === "menu" || mode === "victory") {
+    if (levelFailed) {
+      resetLevelObjects("Retry after timeout");
+    } else if (mode === "menu" || mode === "victory") {
       loadLevel(0);
     } else if (mode === "levelComplete") {
       loadLevel(levelIndex + 1);
