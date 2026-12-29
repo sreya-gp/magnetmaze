@@ -9,6 +9,7 @@
   const polarityBtn = document.getElementById("polarityBtn");
   const polarityDisplay = document.getElementById("polarityDisplay");
   const restartBtn = document.getElementById("restartBtn");
+  const muteBtn = document.getElementById("muteBtn");
   const startBtn = document.getElementById("startBtn");
   const overlay = document.getElementById("overlay");
   const overlayTitle = document.getElementById("overlayTitle");
@@ -121,6 +122,53 @@
   let statusBanner = { text: "", color: "#38bdf8", life: 0 };
 
   const keys = new Set();
+  let audioCtx = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (muted) return null;
+    if (!audioCtx && typeof window !== "undefined") {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) audioCtx = new Ctx();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  function playCue(type) {
+    if (muted) return;
+    const ctxAudio = ensureAudio();
+    if (!ctxAudio) return;
+
+    const now = ctxAudio.currentTime;
+    const playTone = (freq, startOffset, dur, wave = "sine", gainPeak = 0.08) => {
+      const osc = ctxAudio.createOscillator();
+      const gain = ctxAudio.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(gainPeak, now + startOffset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
+      osc.connect(gain);
+      gain.connect(ctxAudio.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + dur + 0.01);
+    };
+
+    if (type === "valid") {
+      playTone(440, 0, 0.06, "triangle", 0.07);
+      playTone(660, 0.045, 0.07, "triangle", 0.07);
+    } else if (type === "warning") {
+      playTone(330, 0, 0.07, "sawtooth", 0.05);
+      playTone(260, 0.08, 0.09, "sawtooth", 0.05);
+    } else if (type === "win") {
+      playTone(523.25, 0, 0.09, "triangle", 0.08);
+      playTone(659.25, 0.08, 0.09, "triangle", 0.08);
+      playTone(783.99, 0.16, 0.16, "triangle", 0.09);
+    }
+  }
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia &&
@@ -496,6 +544,7 @@
         color,
         life: 1.4
       };
+      playCue("valid");
       // Shift stage geometry with visible warning, active interval, and recovery window
       const def = LEVELS[levelIndex];
       if (def.shiftInterval > 0) {
@@ -516,6 +565,7 @@
             sw.warning = true;
           }
           statusBanner = { text: "WARNING: Gates shifting next pulse!", color: "#fbbf24", life: 1.4 };
+          playCue("warning");
         } else {
           for (const sw of shiftingWalls) {
             sw.warning = false;
@@ -527,6 +577,7 @@
     } else if (blockedAny) {
       moves++;
       statusBanner = { text: "BLOCKED: Path obstructed", color: "#fbbf24", life: 1.4 };
+      playCue("warning");
       updateHUD();
     }
     return { movedAny, blockedAny };
@@ -572,6 +623,7 @@
     );
     if (!allOnTarget) return false;
     levelCleared = true;
+    playCue("win");
     updateHUD(); // Freeze readout at exact completion state
 
     if (levelIndex < LEVELS.length - 1) {
@@ -796,6 +848,10 @@
   startBtn.addEventListener("click", handleStartButton);
   polarityBtn.addEventListener("click", () => {
     if (mode === "playing") togglePolarity();
+  });
+  muteBtn.addEventListener("click", () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? "Sound: OFF" : "Sound: ON";
   });
   restartBtn.addEventListener("click", () => {
     resetLevelObjects("Voluntary retry");
