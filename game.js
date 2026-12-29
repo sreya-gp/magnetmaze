@@ -27,16 +27,17 @@
   // B = metal block
   // T = target pad
   // * = metal block starting on target
+  // H = inactive hazard vent (visual preview only, low-hazard room)
   const LEVELS = [
     {
       name: "Calibration",
       map: [
         "################",
-        "#..............#",
+        "#......H.......#",
         "#...P....B...T.#",
         "#..............#",
         "#...######.....#",
-        "#..............#",
+        "#..........H...#",
         "#...T....B.....#",
         "#..............#",
         "################"
@@ -94,6 +95,7 @@
 
   let walls = [];
   let targets = [];
+  let hazards = [];
   let blocks = [];
   let player = { x: 0, y: 0, gx: 0, gy: 0, dirX: 1, dirY: 0, cooldown: 0 };
 
@@ -104,6 +106,7 @@
   let lastTime = 0;
   let elapsed = 0;
   let hoverTile = null;
+  let firstSuccess = false;
 
   const keys = new Set();
 
@@ -134,6 +137,7 @@
     const def = LEVELS[levelIndex];
     walls = [];
     targets = [];
+    hazards = [];
     blocks = [];
     particles = [];
     rings = [];
@@ -148,6 +152,8 @@
           walls.push({ c, r });
         } else if (ch === "T") {
           targets.push({ c, r });
+        } else if (ch === "H") {
+          hazards.push({ c, r, active: false });
         } else if (ch === "B") {
           blocks.push({ c, r, x: c * TILE, y: r * TILE });
         } else if (ch === "*") {
@@ -288,6 +294,7 @@
 
     if (movedAny) {
       moves++;
+      firstSuccess = true;
       shakeTime = 0.1;
       updateHUD();
       checkWin();
@@ -518,6 +525,38 @@
       ctx.fillRect(hoverTile.c * TILE, hoverTile.r * TILE, TILE, TILE);
     }
 
+    // Low-contrast background room accents (recessed floor plates)
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.04)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(TILE + 12, TILE + 12, LOGICAL_WIDTH - TILE * 2 - 24, LOGICAL_HEIGHT - TILE * 2 - 24);
+
+    // Inactive hazard preview vents (kept powered OFF in this low-hazard room)
+    for (const h of hazards) {
+      const x = h.c * TILE + 8;
+      const y = h.r * TILE + 8;
+      const s = TILE - 16;
+      drawRoundedRect(x, y, s, s, 8);
+      ctx.fillStyle = "#141b26";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(100, 116, 139, 0.35)";
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(100, 116, 139, 0.25)";
+      ctx.beginPath();
+      ctx.moveTo(x + 10, y + 10);
+      ctx.lineTo(x + s - 10, y + s - 10);
+      ctx.moveTo(x + s - 10, y + 10);
+      ctx.lineTo(x + 10, y + s - 10);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+      ctx.font = "bold 9px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("OFF", x + s / 2, y + s / 2);
+    }
+
     // Targets
     for (const t of targets) {
       const cx = t.c * TILE + TILE / 2;
@@ -660,6 +699,29 @@
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+
+    // First-interaction hint (removed permanently after the first successful block move)
+    if (mode === "playing" && !firstSuccess && aligned.length > 0) {
+      const hintText = "SPACE / Click to pull block";
+      const hx = (player.x + aligned[0].block.x + TILE) / 2;
+      const hy = Math.min(player.y, aligned[0].block.y) - 18;
+      ctx.save();
+      ctx.font = "600 12px system-ui, sans-serif";
+      const tw = ctx.measureText(hintText).width + 20;
+      const floatY = Math.sin(elapsed * 4) * 3;
+      drawRoundedRect(hx - tw / 2, hy - 14 + floatY, tw, 26, 7);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = fieldColor;
+      ctx.stroke();
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(hintText, hx, hy - 1 + floatY);
       ctx.restore();
     }
 
