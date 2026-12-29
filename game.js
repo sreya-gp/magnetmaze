@@ -1,0 +1,631 @@
+(() => {
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const levelDisplay = document.getElementById("levelDisplay");
+  const movesDisplay = document.getElementById("movesDisplay");
+  const polarityBtn = document.getElementById("polarityBtn");
+  const polarityDisplay = document.getElementById("polarityDisplay");
+  const restartBtn = document.getElementById("restartBtn");
+  const startBtn = document.getElementById("startBtn");
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayDesc = document.getElementById("overlayDesc");
+
+  const TILE = 64;
+  const COLS = 12;
+  const ROWS = 9;
+
+  // Legend:
+  // # = wall
+  // . = floor
+  // P = player start
+  // B = metal block
+  // T = target pad
+  // * = metal block starting on target
+  const LEVELS = [
+    {
+      name: "Calibration",
+      map: [
+        "############",
+        "#..........#",
+        "#..P...B..T#",
+        "#..........#",
+        "#..#####...#",
+        "#..........#",
+        "#..T...B...#",
+        "#..........#",
+        "############"
+      ]
+    },
+    {
+      name: "The Pillar",
+      map: [
+        "############",
+        "#T.........#",
+        "#..B.##....#",
+        "#....##.B..#",
+        "#..P.##....#",
+        "#....##...T#",
+        "#..........#",
+        "#..........#",
+        "############"
+      ]
+    },
+    {
+      name: "Crossroads",
+      map: [
+        "############",
+        "#..#..T.#..#",
+        "#..#....#..#",
+        "#..B.P..B..#",
+        "#...####...#",
+        "#T...B....T#",
+        "#..........#",
+        "#..........#",
+        "############"
+      ]
+    },
+    {
+      name: "Polar Vault",
+      map: [
+        "############",
+        "#T...##...T#",
+        "#..B.##.B..#",
+        "#..........#",
+        "#.##.P..##.#",
+        "#..........#",
+        "#..#..B.#..#",
+        "#..#..T.#..#",
+        "############"
+      ]
+    }
+  ];
+
+  // Game state
+  let mode = "menu"; // "menu" | "playing" | "levelComplete" | "victory"
+  let levelIndex = 0;
+  let moves = 0;
+  let polarity = "attract"; // "attract" | "repel"
+
+  let walls = [];
+  let targets = [];
+  let blocks = [];
+  let player = { x: 0, y: 0, gx: 0, gy: 0, dirX: 1, dirY: 0, cooldown: 0 };
+
+  let particles = [];
+  let rings = [];
+  let shakeTime = 0;
+  let pulseFlash = 0;
+  let lastTime = 0;
+  let elapsed = 0;
+
+  const keys = new Set();
+
+  function loadLevel(index) {
+    levelIndex = index;
+    const def = LEVELS[levelIndex];
+    walls = [];
+    targets = [];
+    blocks = [];
+    particles = [];
+    rings = [];
+    moves = 0;
+    polarity = "attract";
+
+    for (let r = 0; r < ROWS; r++) {
+      const row = def.map[r];
+      for (let c = 0; c < COLS; c++) {
+        const ch = row[c];
+        if (ch === "#") {
+          walls.push({ c, r });
+        } else if (ch === "T") {
+          targets.push({ c, r });
+        } else if (ch === "B") {
+          blocks.push({ c, r, x: c * TILE, y: r * TILE, vx: 0, vy: 0 });
+        } else if (ch === "*") {
+          targets.push({ c, r });
+          blocks.push({ c, r, x: c * TILE, y: r * TILE, vx: 0, vy: 0 });
+        } else if (ch === "P") {
+          player = {
+            gx: c,
+            gy: r,
+            x: c * TILE,
+            y: r * TILE,
+            dirX: 1,
+            dirY: 0,
+            cooldown: 0
+          };
+        }
+      }
+    }
+
+    updateHUD();
+  }
+
+  function updateHUD() {
+    levelDisplay.textContent = `${levelIndex + 1} / ${LEVELS.length}`;
+    movesDisplay.textContent = String(moves);
+    polarityDisplay.textContent = polarity.toUpperCase();
+    polarityBtn.classList.toggle("attract", polarity === "attract");
+    polarityBtn.classList.toggle("repel", polarity === "repel");
+  }
+
+  function isWall(c, r) {
+    if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
+    return walls.some((w) => w.c === c && w.r === r);
+  }
+
+  function getBlockAt(c, r) {
+    return blocks.find((b) => b.c === c && b.r === r) || null;
+  }
+
+  function isOccupied(c, r, ignoreBlock = null) {
+    if (isWall(c, r)) return true;
+    if (player.gx === c && player.gy === r) return true;
+    return blocks.some((b) => b !== ignoreBlock && b.c === c && b.r === r);
+  }
+
+  function spawnParticles(x, y, color, count = 10, speed = 90) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = speed * (0.4 + Math.random() * 0.8);
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        life: 0.35 + Math.random() * 0.25,
+        maxLife: 0.6,
+        size: 2 + Math.random() * 3,
+        color
+      });
+    }
+  }
+
+  function spawnRing(x, y, color, direction) {
+    rings.push({
+      x,
+      y,
+      color,
+      radius: direction === "attract" ? 96 : 16,
+      targetRadius: direction === "attract" ? 14 : 110,
+      life: 0.38,
+      maxLife: 0.38
+    });
+  }
+
+  function togglePolarity() {
+    polarity = polarity === "attract" ? "repel" : "attract";
+    updateHUD();
+    spawnRing(
+      player.x + TILE / 2,
+      player.y + TILE / 2,
+      polarity === "attract" ? "#38bdf8" : "#f87171",
+      polarity
+    );
+  }
+
+  // Find all metal blocks aligned on the same row or column as the player with clear line of sight
+  function findAlignedBlocks() {
+    const dirs = [
+      { dx: 1, dy: 0 },
+      { dx: -1, dy: 0 },
+      { dx: 0, dy: 1 },
+      { dx: 0, dy: -1 }
+    ];
+    const results = [];
+
+    for (const d of dirs) {
+      let c = player.gx + d.dx;
+      let r = player.gy + d.dy;
+      let dist = 1;
+      while (!isWall(c, r)) {
+        const blk = getBlockAt(c, r);
+        if (blk) {
+          results.push({ block: blk, dx: d.dx, dy: d.dy, dist });
+          break; // Only the closest block along each line receives direct field lock
+        }
+        c += d.dx;
+        r += d.dy;
+        dist++;
+      }
+    }
+    return results;
+  }
+
+  function triggerMagnetPulse() {
+    if (mode !== "playing") return;
+
+    const color = polarity === "attract" ? "#38bdf8" : "#f87171";
+    const aligned = findAlignedBlocks();
+    let movedAny = false;
+
+    pulseFlash = 1;
+    spawnRing(player.x + TILE / 2, player.y + TILE / 2, color, polarity);
+
+    for (const item of aligned) {
+      const { block, dx, dy } = item;
+      const stepX = polarity === "attract" ? -dx : dx;
+      const stepY = polarity === "attract" ? -dy : dy;
+      const nextC = block.c + stepX;
+      const nextR = block.r + stepY;
+
+      if (!isOccupied(nextC, nextR, block)) {
+        block.c = nextC;
+        block.r = nextR;
+        movedAny = true;
+        spawnParticles(block.x + TILE / 2, block.y + TILE / 2, color, 8, 85);
+      } else {
+        // Blocked bump feedback
+        shakeTime = 0.08;
+        spawnParticles(block.x + TILE / 2, block.y + TILE / 2, "#fbbf24", 4, 50);
+      }
+    }
+
+    if (movedAny) {
+      moves++;
+      shakeTime = 0.1;
+      updateHUD();
+      checkWin();
+    } else if (aligned.length > 0) {
+      moves++;
+      updateHUD();
+    }
+  }
+
+  function checkWin() {
+    const allOnTarget = targets.every((t) =>
+      blocks.some((b) => b.c === t.c && b.r === t.r)
+    );
+    if (!allOnTarget) return;
+
+    if (levelIndex < LEVELS.length - 1) {
+      mode = "levelComplete";
+      showOverlay(
+        `LEVEL ${levelIndex + 1} CLEARED`,
+        `Solved <strong>${LEVELS[levelIndex].name}</strong> in <strong>${moves}</strong> magnetic pulses.`,
+        "Next Level"
+      );
+    } else {
+      mode = "victory";
+      showOverlay(
+        "ALL LEVELS CLEARED!",
+        `You mastered attraction and repulsion across all <strong>${LEVELS.length}</strong> puzzles.`,
+        "Play Again"
+      );
+    }
+  }
+
+  function showOverlay(title, htmlDesc, buttonLabel) {
+    overlayTitle.textContent = title;
+    overlayDesc.innerHTML = htmlDesc;
+    startBtn.textContent = buttonLabel;
+    overlay.classList.remove("hidden");
+  }
+
+  function hideOverlay() {
+    overlay.classList.add("hidden");
+  }
+
+  function tryMovePlayer(dx, dy) {
+    player.dirX = dx;
+    player.dirY = dy;
+    const nc = player.gx + dx;
+    const nr = player.gy + dy;
+    if (!isOccupied(nc, nr)) {
+      player.gx = nc;
+      player.gy = nr;
+      player.cooldown = 0.13;
+    } else {
+      player.cooldown = 0.08;
+    }
+  }
+
+  // Input listeners
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
+      e.preventDefault();
+    }
+
+    if (mode !== "playing") {
+      if (k === "enter" || k === " ") {
+        handleStartButton();
+      }
+      return;
+    }
+
+    if (!keys.has(k)) {
+      if (k === " ") {
+        triggerMagnetPulse();
+      } else if (k === "q" || k === "shift" || k === "e") {
+        togglePolarity();
+      } else if (k === "r") {
+        loadLevel(levelIndex);
+      }
+    }
+
+    keys.add(k);
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys.delete(e.key.toLowerCase());
+  });
+
+  function handleStartButton() {
+    if (mode === "menu" || mode === "victory") {
+      loadLevel(0);
+    } else if (mode === "levelComplete") {
+      loadLevel(levelIndex + 1);
+    }
+    mode = "playing";
+    hideOverlay();
+  }
+
+  startBtn.addEventListener("click", handleStartButton);
+  polarityBtn.addEventListener("click", () => {
+    if (mode === "playing") togglePolarity();
+  });
+  restartBtn.addEventListener("click", () => {
+    loadLevel(levelIndex);
+    if (mode !== "playing") {
+      mode = "playing";
+      hideOverlay();
+    }
+  });
+
+  function update(dt) {
+    elapsed += dt;
+
+    if (pulseFlash > 0) pulseFlash = Math.max(0, pulseFlash - dt * 3.2);
+    if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+
+    if (mode === "playing") {
+      player.cooldown = Math.max(0, player.cooldown - dt);
+      if (player.cooldown <= 0) {
+        if (keys.has("arrowup") || keys.has("w")) tryMovePlayer(0, -1);
+        else if (keys.has("arrowdown") || keys.has("s")) tryMovePlayer(0, 1);
+        else if (keys.has("arrowleft") || keys.has("a")) tryMovePlayer(-1, 0);
+        else if (keys.has("arrowright") || keys.has("d")) tryMovePlayer(1, 0);
+      }
+    }
+
+    // Smooth visual interpolation for player and blocks
+    const lerp = Math.min(1, dt * 15);
+    player.x += (player.gx * TILE - player.x) * lerp;
+    player.y += (player.gy * TILE - player.y) * lerp;
+
+    for (const b of blocks) {
+      b.x += (b.c * TILE - b.x) * lerp;
+      b.y += (b.r * TILE - b.y) * lerp;
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Update rings
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const rg = rings[i];
+      rg.life -= dt;
+      rg.radius += (rg.targetRadius - rg.radius) * Math.min(1, dt * 12);
+      if (rg.life <= 0) rings.splice(i, 1);
+    }
+  }
+
+  function drawRoundedRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function render() {
+    ctx.save();
+
+    // Screen shake
+    if (shakeTime > 0) {
+      const mag = shakeTime * 30;
+      ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+    }
+
+    // Background grid
+    ctx.fillStyle = "#0e1520";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
+    ctx.lineWidth = 1;
+    for (let c = 0; c <= COLS; c++) {
+      ctx.beginPath();
+      ctx.moveTo(c * TILE, 0);
+      ctx.lineTo(c * TILE, canvas.height);
+      ctx.stroke();
+    }
+    for (let r = 0; r <= ROWS; r++) {
+      ctx.beginPath();
+      ctx.moveTo(0, r * TILE);
+      ctx.lineTo(canvas.width, r * TILE);
+      ctx.stroke();
+    }
+
+    // Targets
+    for (const t of targets) {
+      const cx = t.c * TILE + TILE / 2;
+      const cy = t.r * TILE + TILE / 2;
+      const active = blocks.some((b) => b.c === t.c && b.r === t.r);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4);
+
+      ctx.save();
+      drawRoundedRect(t.c * TILE + 8, t.r * TILE + 8, TILE - 16, TILE - 16, 10);
+      ctx.fillStyle = active
+        ? "rgba(245, 158, 11, 0.25)"
+        : `rgba(245, 158, 11, ${0.08 + pulse * 0.06})`;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.setLineDash(active ? [] : [6, 5]);
+      ctx.strokeStyle = active ? "#fbbf24" : "rgba(245, 158, 11, 0.7)";
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, active ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = active ? "#fde68a" : "#f59e0b";
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Magnetic field tethers (live preview to aligned blocks)
+    const fieldColor = polarity === "attract" ? "#38bdf8" : "#f87171";
+    const aligned = findAlignedBlocks();
+    const px = player.x + TILE / 2;
+    const py = player.y + TILE / 2;
+
+    for (const item of aligned) {
+      const bx = item.block.x + TILE / 2;
+      const by = item.block.y + TILE / 2;
+      ctx.save();
+      ctx.strokeStyle = fieldColor;
+      ctx.globalAlpha = 0.45 + pulseFlash * 0.55;
+      ctx.lineWidth = 3 + pulseFlash * 3;
+      ctx.setLineDash([8, 8]);
+      ctx.lineDashOffset =
+        polarity === "attract" ? elapsed * 55 : -elapsed * 55;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Walls
+    for (const w of walls) {
+      const x = w.c * TILE;
+      const y = w.r * TILE;
+      drawRoundedRect(x + 2, y + 2, TILE - 4, TILE - 4, 8);
+      ctx.fillStyle = "#1f293a";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#334155";
+      ctx.stroke();
+
+      // Subtle bevel line
+      ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+      ctx.fillRect(x + 6, y + 5, TILE - 12, 4);
+    }
+
+    // Metal Blocks
+    for (const b of blocks) {
+      const onTarget = targets.some((t) => t.c === b.c && t.r === b.r);
+      const x = b.x + 6;
+      const y = b.y + 6;
+      const s = TILE - 12;
+
+      const grad = ctx.createLinearGradient(x, y, x + s, y + s);
+      if (onTarget) {
+        grad.addColorStop(0, "#fbbf24");
+        grad.addColorStop(1, "#b45309");
+      } else {
+        grad.addColorStop(0, "#94a3b8");
+        grad.addColorStop(1, "#475569");
+      }
+
+      drawRoundedRect(x, y, s, s, 9);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = onTarget ? "#fef3c7" : "#cbd5e1";
+      ctx.stroke();
+
+      // Rivets
+      ctx.fillStyle = onTarget ? "#78350f" : "#1e293b";
+      const inset = 9;
+      ctx.beginPath();
+      ctx.arc(x + inset, y + inset, 2.5, 0, Math.PI * 2);
+      ctx.arc(x + s - inset, y + inset, 2.5, 0, Math.PI * 2);
+      ctx.arc(x + inset, y + s - inset, 2.5, 0, Math.PI * 2);
+      ctx.arc(x + s - inset, y + s - inset, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Magnetic core emblem
+      ctx.strokeStyle = onTarget ? "#fef3c7" : "#e2e8f0";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + s / 2 - 7, y + s / 2 - 7, 14, 14);
+    }
+
+    // Expanding/contracting pulse rings
+    for (const rg of rings) {
+      ctx.save();
+      ctx.globalAlpha = rg.life / rg.maxLife;
+      ctx.strokeStyle = rg.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(rg.x, rg.y, rg.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Player Magnet Emitter
+    ctx.save();
+    ctx.shadowColor = fieldColor;
+    ctx.shadowBlur = 18 + pulseFlash * 16;
+    ctx.fillStyle = fieldColor;
+    ctx.beginPath();
+    ctx.arc(px, py, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = "#0b1220";
+    ctx.beginPath();
+    ctx.arc(px, py, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Polarity glyph: "S" / "-" for attract, "N" / "+" for repel
+    ctx.fillStyle = fieldColor;
+    ctx.font = "bold 14px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(polarity === "attract" ? "S" : "N", px, py + 1);
+
+    // Particles
+    for (const p of particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // Single requestAnimationFrame loop
+  function loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+    lastTime = timestamp;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  loadLevel(0);
+  requestAnimationFrame(loop);
+})();

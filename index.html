@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Magnet Maze — 2D Polarity Puzzle</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="hud">
+      <div class="brand">
+        <span class="logo-dot attract"></span>
+        <h1>MAGNET MAZE</h1>
+        <span class="logo-dot repel"></span>
+      </div>
+
+      <div class="stats">
+        <div class="pill">
+          <span class="label">LEVEL</span>
+          <span id="levelDisplay" class="value">1 / 4</span>
+        </div>
+        <div class="pill">
+          <span class="label">PULSES</span>
+          <span id="movesDisplay" class="value">0</span>
+        </div>
+        <button id="polarityBtn" class="pill polarity attract" type="button" title="Toggle Polarity (Q / Shift)">
+          <span class="label">POLARITY</span>
+          <span id="polarityDisplay" class="value">ATTRACT</span>
+        </button>
+      </div>
+
+      <div class="actions">
+        <button id="restartBtn" class="btn secondary" type="button">Reset</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <canvas id="gameCanvas" width="768" height="576"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="card">
+          <p class="eyebrow">SINGLE-SCREEN 2D PUZZLE</p>
+          <h2 id="overlayTitle">MAGNET MAZE</h2>
+          <p id="overlayDesc" class="desc">
+            Move your magnetic emitter, switch between <strong>Attract</strong> and
+            <strong>Repel</strong>, and slide every metal block onto an amber target pad.
+          </p>
+          <div class="controls-grid">
+            <div class="control-item"><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</div>
+            <div class="control-item"><kbd>Space</kbd> Pulse Magnet</div>
+            <div class="control-item"><kbd>Q</kbd> / <kbd>Shift</kbd> Flip Polarity</div>
+            <div class="control-item"><kbd>R</kbd> Reset Level</div>
+          </div>
+          <button id="startBtn" class="btn primary" type="button">Start Game</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <span>Align horizontally or vertically with metal blocks to lock a magnetic field, then press <kbd>Space</kbd> to pull or push.</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
