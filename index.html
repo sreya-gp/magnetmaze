@@ -31,12 +31,12 @@
       </div>
 
       <div class="actions">
-        <button id="restartBtn" class="btn secondary" type="button">Reset</button>
+        <button id="restartBtn" class="btn secondary" type="button">Retry</button>
       </div>
     </header>
 
     <main class="stage">
-      <canvas id="gameCanvas" width="768" height="576"></canvas>
+      <canvas id="gameCanvas" width="960" height="540"></canvas>
 
       <div id="overlay" class="overlay">
         <div class="card">
@@ -58,7 +58,8 @@
     </main>
 
     <footer class="footer">
-      <span>Align horizontally or vertically with metal blocks to lock a magnetic field, then press <kbd>Space</kbd> to pull or push.</span>
+      <span>Move: <kbd>WASD</kbd>/<kbd>Arrows</kbd> · Pulse: <kbd>Space</kbd> or Click · Flip Polarity: <kbd>Q</kbd>/<kbd>Shift</kbd> · Retry: <kbd>R</kbd></span>
+      <span id="pointerReadout" class="pointer-readout">PTR: — , —</span>
     </footer>
   </div>
 

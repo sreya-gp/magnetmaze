@@ -11,9 +11,13 @@
   const overlay = document.getElementById("overlay");
   const overlayTitle = document.getElementById("overlayTitle");
   const overlayDesc = document.getElementById("overlayDesc");
+  const pointerReadout = document.getElementById("pointerReadout");
 
-  const TILE = 64;
-  const COLS = 12;
+  // 960 x 540 logical canvas mapped cleanly to 16 x 9 tiles of 60px
+  const LOGICAL_WIDTH = 960;
+  const LOGICAL_HEIGHT = 540;
+  const TILE = 60;
+  const COLS = 16;
   const ROWS = 9;
 
   // Legend:
@@ -27,57 +31,57 @@
     {
       name: "Calibration",
       map: [
-        "############",
-        "#..........#",
-        "#..P...B..T#",
-        "#..........#",
-        "#..#####...#",
-        "#..........#",
-        "#..T...B...#",
-        "#..........#",
-        "############"
+        "################",
+        "#..............#",
+        "#...P....B...T.#",
+        "#..............#",
+        "#...######.....#",
+        "#..............#",
+        "#...T....B.....#",
+        "#..............#",
+        "################"
       ]
     },
     {
       name: "The Pillar",
       map: [
-        "############",
-        "#T.........#",
-        "#..B.##....#",
-        "#....##.B..#",
-        "#..P.##....#",
-        "#....##...T#",
-        "#..........#",
-        "#..........#",
-        "############"
+        "################",
+        "#T.............#",
+        "#...B..##......#",
+        "#......##..B...#",
+        "#...P..##......#",
+        "#......##....T.#",
+        "#..............#",
+        "#..............#",
+        "################"
       ]
     },
     {
       name: "Crossroads",
       map: [
-        "############",
-        "#..#..T.#..#",
-        "#..#....#..#",
-        "#..B.P..B..#",
-        "#...####...#",
-        "#T...B....T#",
-        "#..........#",
-        "#..........#",
-        "############"
+        "################",
+        "#...#...T..#...#",
+        "#...#......#...#",
+        "#...B..P...B...#",
+        "#....######....#",
+        "#T.....B.....T.#",
+        "#..............#",
+        "#..............#",
+        "################"
       ]
     },
     {
       name: "Polar Vault",
       map: [
-        "############",
-        "#T...##...T#",
-        "#..B.##.B..#",
-        "#..........#",
-        "#.##.P..##.#",
-        "#..........#",
-        "#..#..B.#..#",
-        "#..#..T.#..#",
-        "############"
+        "################",
+        "#T....####....T#",
+        "#..B..####..B..#",
+        "#..............#",
+        "#.##...P...##..#",
+        "#..............#",
+        "#...#..B..#....#",
+        "#...#..T..#....#",
+        "################"
       ]
     }
   ];
@@ -99,8 +103,31 @@
   let pulseFlash = 0;
   let lastTime = 0;
   let elapsed = 0;
+  let hoverTile = null;
 
   const keys = new Set();
+
+  // Map client pointer coordinates into 960x540 logical canvas space
+  function mapPointerToCanvas(clientX, clientY, rect = canvas.getBoundingClientRect()) {
+    const scaleX = LOGICAL_WIDTH / rect.width;
+    const scaleY = LOGICAL_HEIGHT / rect.height;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY
+    };
+  }
+
+  // Expose helper for verifying corner mapping at any rect size
+  window.verifyCornerMapping = function (rect) {
+    const targetRect = rect || canvas.getBoundingClientRect();
+    const corners = {
+      topLeft: mapPointerToCanvas(targetRect.left, targetRect.top, targetRect),
+      topRight: mapPointerToCanvas(targetRect.right, targetRect.top, targetRect),
+      bottomLeft: mapPointerToCanvas(targetRect.left, targetRect.bottom, targetRect),
+      bottomRight: mapPointerToCanvas(targetRect.right, targetRect.bottom, targetRect)
+    };
+    return corners;
+  };
 
   function loadLevel(index) {
     levelIndex = index;
@@ -122,10 +149,10 @@
         } else if (ch === "T") {
           targets.push({ c, r });
         } else if (ch === "B") {
-          blocks.push({ c, r, x: c * TILE, y: r * TILE, vx: 0, vy: 0 });
+          blocks.push({ c, r, x: c * TILE, y: r * TILE });
         } else if (ch === "*") {
           targets.push({ c, r });
-          blocks.push({ c, r, x: c * TILE, y: r * TILE, vx: 0, vy: 0 });
+          blocks.push({ c, r, x: c * TILE, y: r * TILE });
         } else if (ch === "P") {
           player = {
             gx: c,
@@ -206,7 +233,6 @@
     );
   }
 
-  // Find all metal blocks aligned on the same row or column as the player with clear line of sight
   function findAlignedBlocks() {
     const dirs = [
       { dx: 1, dy: 0 },
@@ -219,16 +245,14 @@
     for (const d of dirs) {
       let c = player.gx + d.dx;
       let r = player.gy + d.dy;
-      let dist = 1;
       while (!isWall(c, r)) {
         const blk = getBlockAt(c, r);
         if (blk) {
-          results.push({ block: blk, dx: d.dx, dy: d.dy, dist });
-          break; // Only the closest block along each line receives direct field lock
+          results.push({ block: blk, dx: d.dx, dy: d.dy });
+          break;
         }
         c += d.dx;
         r += d.dy;
-        dist++;
       }
     }
     return results;
@@ -257,7 +281,6 @@
         movedAny = true;
         spawnParticles(block.x + TILE / 2, block.y + TILE / 2, color, 8, 85);
       } else {
-        // Blocked bump feedback
         shakeTime = 0.08;
         spawnParticles(block.x + TILE / 2, block.y + TILE / 2, "#fbbf24", 4, 50);
       }
@@ -322,7 +345,37 @@
     }
   }
 
-  // Input listeners
+  // Pointer listeners using bounding-rect mapping
+  canvas.addEventListener("pointermove", (e) => {
+    const p = mapPointerToCanvas(e.clientX, e.clientY);
+    const c = Math.floor(p.x / TILE);
+    const r = Math.floor(p.y / TILE);
+    if (c >= 0 && c < COLS && r >= 0 && r < ROWS) {
+      hoverTile = { c, r };
+    } else {
+      hoverTile = null;
+    }
+    pointerReadout.textContent = `PTR: ${Math.round(p.x)} , ${Math.round(p.y)}`;
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    hoverTile = null;
+    pointerReadout.textContent = "PTR: — , —";
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (mode !== "playing") return;
+    const p = mapPointerToCanvas(e.clientX, e.clientY);
+    const c = Math.floor(p.x / TILE);
+    const r = Math.floor(p.y / TILE);
+    if (c === player.gx && r === player.gy) {
+      togglePolarity();
+    } else {
+      triggerMagnetPulse();
+    }
+  });
+
+  // Keyboard listeners
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
@@ -391,7 +444,6 @@
       }
     }
 
-    // Smooth visual interpolation for player and blocks
     const lerp = Math.min(1, dt * 15);
     player.x += (player.gx * TILE - player.x) * lerp;
     player.y += (player.gy * TILE - player.y) * lerp;
@@ -401,7 +453,6 @@
       b.y += (b.r * TILE - b.y) * lerp;
     }
 
-    // Update particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -412,7 +463,6 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    // Update rings
     for (let i = rings.length - 1; i >= 0; i--) {
       const rg = rings[i];
       rg.life -= dt;
@@ -438,7 +488,6 @@
   function render() {
     ctx.save();
 
-    // Screen shake
     if (shakeTime > 0) {
       const mag = shakeTime * 30;
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
@@ -446,21 +495,27 @@
 
     // Background grid
     ctx.fillStyle = "#0e1520";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
     ctx.lineWidth = 1;
     for (let c = 0; c <= COLS; c++) {
       ctx.beginPath();
       ctx.moveTo(c * TILE, 0);
-      ctx.lineTo(c * TILE, canvas.height);
+      ctx.lineTo(c * TILE, LOGICAL_HEIGHT);
       ctx.stroke();
     }
     for (let r = 0; r <= ROWS; r++) {
       ctx.beginPath();
       ctx.moveTo(0, r * TILE);
-      ctx.lineTo(canvas.width, r * TILE);
+      ctx.lineTo(LOGICAL_WIDTH, r * TILE);
       ctx.stroke();
+    }
+
+    // Hover tile highlight (confirms mapped pointer coordinates)
+    if (hoverTile) {
+      ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
+      ctx.fillRect(hoverTile.c * TILE, hoverTile.r * TILE, TILE, TILE);
     }
 
     // Targets
@@ -489,7 +544,7 @@
       ctx.restore();
     }
 
-    // Magnetic field tethers (live preview to aligned blocks)
+    // Magnetic field tethers
     const fieldColor = polarity === "attract" ? "#38bdf8" : "#f87171";
     const aligned = findAlignedBlocks();
     const px = player.x + TILE / 2;
@@ -523,7 +578,6 @@
       ctx.strokeStyle = "#334155";
       ctx.stroke();
 
-      // Subtle bevel line
       ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
       ctx.fillRect(x + 6, y + 5, TILE - 12, 4);
     }
@@ -551,7 +605,6 @@
       ctx.strokeStyle = onTarget ? "#fef3c7" : "#cbd5e1";
       ctx.stroke();
 
-      // Rivets
       ctx.fillStyle = onTarget ? "#78350f" : "#1e293b";
       const inset = 9;
       ctx.beginPath();
@@ -561,13 +614,12 @@
       ctx.arc(x + s - inset, y + s - inset, 2.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Magnetic core emblem
       ctx.strokeStyle = onTarget ? "#fef3c7" : "#e2e8f0";
       ctx.lineWidth = 2;
       ctx.strokeRect(x + s / 2 - 7, y + s / 2 - 7, 14, 14);
     }
 
-    // Expanding/contracting pulse rings
+    // Pulse rings
     for (const rg of rings) {
       ctx.save();
       ctx.globalAlpha = rg.life / rg.maxLife;
@@ -585,18 +637,17 @@
     ctx.shadowBlur = 18 + pulseFlash * 16;
     ctx.fillStyle = fieldColor;
     ctx.beginPath();
-    ctx.arc(px, py, 20, 0, Math.PI * 2);
+    ctx.arc(px, py, 19, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     ctx.fillStyle = "#0b1220";
     ctx.beginPath();
-    ctx.arc(px, py, 12, 0, Math.PI * 2);
+    ctx.arc(px, py, 11, 0, Math.PI * 2);
     ctx.fill();
 
-    // Polarity glyph: "S" / "-" for attract, "N" / "+" for repel
     ctx.fillStyle = fieldColor;
-    ctx.font = "bold 14px system-ui, sans-serif";
+    ctx.font = "bold 13px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(polarity === "attract" ? "S" : "N", px, py + 1);
