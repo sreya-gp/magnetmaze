@@ -623,6 +623,21 @@
     loadLevel(0);
     return { validMoved, nearMissHit, heldNoDoubleCredit };
   };
+
+  // Verify Level 2 constraint: shifting gate blocks straight-line tactic until 3rd pulse opens it
+  window.verifyLevel2Constraint = function () {
+    loadLevel(1);
+    mode = "playing";
+    const gate = shiftingWalls[0];
+    const initiallyClosed = gate.closed === true;
+    // Simulate 3 pulses to trigger shiftInterval (3)
+    moves = 2;
+    actionSetPolarity("attract");
+    processMagneticForceInUpdate();
+    const openedAfter3Pulses = gate.closed === false;
+    loadLevel(0);
+    return { initiallyClosed, openedAfter3Pulses };
+  };
   window.verifyInputParity = function () {
     resetLevelObjects();
     mode = "playing";
