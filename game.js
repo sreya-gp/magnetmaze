@@ -117,6 +117,7 @@
   let firstSuccess = false;
   let pendingPulse = false;
   let levelCleared = false;
+  let levelFailed = false;
   let statusBanner = { text: "", color: "#38bdf8", life: 0 };
 
   const keys = new Set();
@@ -156,6 +157,7 @@
     moves = 0;
     levelElapsed = 0;
     levelCleared = false;
+    levelFailed = false;
     pendingPulse = false;
     shakeTime = 0;
     pulseFlash = 0;
@@ -547,7 +549,10 @@
   };
 
   function checkWin() {
-    if (levelCleared) return; // Prevent double credit
+    if (levelCleared || levelFailed) return false; // Ensure only one result appears
+    const def = LEVELS[levelIndex];
+    if (def.timeLimit && levelElapsed >= def.timeLimit) return false;
+
     const allOnTarget = targets.every((t) =>
       blocks.some(
         (b) =>
@@ -556,7 +561,7 @@
           boundsOverlap(getSpriteBounds(b.c, b.r, 6), getSpriteBounds(t.c, t.r, 8))
       )
     );
-    if (!allOnTarget) return;
+    if (!allOnTarget) return false;
     levelCleared = true;
     updateHUD(); // Freeze readout at exact completion state
 
@@ -575,6 +580,7 @@
         "Play Again"
       );
     }
+    return true;
   }
 
   function showOverlay(title, htmlDesc, buttonLabel) {
@@ -797,17 +803,21 @@
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
     if (statusBanner.life > 0) statusBanner.life = Math.max(0, statusBanner.life - dt);
 
-    if (mode === "playing" && !levelCleared) {
+    if (mode === "playing" && !levelCleared && !levelFailed) {
       levelElapsed += dt;
       const def = LEVELS[levelIndex];
       if (def.timeLimit) {
         const remaining = Math.max(0, def.timeLimit - levelElapsed);
         timeDisplay.textContent = formatTime(remaining);
         if (remaining <= 0) {
+          levelFailed = true;
           mode = "menu";
+          const filled = targets.filter((t) =>
+            blocks.some((b) => b.c === t.c && b.r === t.r)
+          ).length;
           showOverlay(
             "TIME EXPIRED",
-            `The magnetic containment field collapsed on <strong>${def.name}</strong>.`,
+            `Countdown reached 00:00 with <strong>${targets.length - filled}</strong> of ${targets.length} targets remaining on <strong>${def.name}</strong>.`,
             "Retry Level"
           );
           return;
