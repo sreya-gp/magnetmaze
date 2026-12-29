@@ -49,8 +49,8 @@
     },
     {
       name: "Shifting Pillar",
-      timeLimit: 45,
-      shiftInterval: 3,
+      timeLimit: 60,
+      shiftInterval: 2,
       map: [
         "################",
         "#T.............#",
