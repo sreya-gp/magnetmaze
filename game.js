@@ -107,6 +107,8 @@
   let elapsed = 0;
   let hoverTile = null;
   let firstSuccess = false;
+  let pendingPulse = false;
+  let statusBanner = { text: "", color: "#38bdf8", life: 0 };
 
   const keys = new Set();
 
@@ -366,16 +368,21 @@
 
   function triggerMagnetPulse() {
     if (mode !== "playing") return;
+    pendingPulse = true;
+  }
 
+  function processMagneticForceInUpdate() {
     const color = polarity === "attract" ? "#38bdf8" : "#f87171";
     const aligned = findAlignedBlocks();
     let movedAny = false;
+    let blockedAny = false;
 
     pulseFlash = 1;
     spawnRing(player.x + TILE / 2, player.y + TILE / 2, color, polarity);
 
     for (const item of aligned) {
       const { block, dx, dy } = item;
+      // Signed force vector: attract pulls (-dx, -dy), repel pushes (+dx, +dy)
       const stepX = polarity === "attract" ? -dx : dx;
       const stepY = polarity === "attract" ? -dy : dy;
       const nextC = block.c + stepX;
@@ -387,6 +394,7 @@
         movedAny = true;
         spawnParticles(block.x + TILE / 2, block.y + TILE / 2, color, 8, 85);
       } else {
+        blockedAny = true;
         shakeTime = 0.08;
         spawnParticles(block.x + TILE / 2, block.y + TILE / 2, "#fbbf24", 4, 50);
       }
@@ -396,13 +404,45 @@
       moves++;
       firstSuccess = true;
       shakeTime = 0.1;
+      statusBanner = {
+        text: polarity === "attract" ? "ATTRACT: Block pulled" : "REPEL: Block pushed",
+        color,
+        life: 1.4
+      };
       updateHUD();
       checkWin();
-    } else if (aligned.length > 0) {
+    } else if (blockedAny) {
       moves++;
+      statusBanner = { text: "BLOCKED: Path obstructed", color: "#fbbf24", life: 1.4 };
       updateHUD();
     }
+    return { movedAny, blockedAny };
   }
+
+  // Verify legal move and closest failing case
+  window.verifyLevel1Mechanic = function () {
+    loadLevel(0);
+    mode = "playing";
+    // Legal move: player at (4,2), block at (9,2) -> attract pulls block to (8,2)
+    const block = blocks[0];
+    const startPos = { c: block.c, r: block.r };
+    setPolarity("attract");
+    const legalResult = processMagneticForceInUpdate();
+    const afterLegal = { c: block.c, r: block.r };
+
+    // Closest failing case: move block adjacent to wall at (14,2) with wall at (15,2), repel should fail
+    block.c = 14;
+    block.r = 2;
+    setPolarity("repel");
+    const failResult = processMagneticForceInUpdate();
+    const afterFail = { c: block.c, r: block.r };
+
+    loadLevel(0);
+    return {
+      legalMove: { startPos, afterLegal, movedAny: legalResult.movedAny },
+      closestFailCase: { atWall: { c: 14, r: 2 }, afterFail, blockedAny: failResult.blockedAny }
+    };
+  };
 
   function checkWin() {
     const allOnTarget = targets.every((t) =>
@@ -603,8 +643,13 @@
 
     if (pulseFlash > 0) pulseFlash = Math.max(0, pulseFlash - dt * 3.2);
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+    if (statusBanner.life > 0) statusBanner.life = Math.max(0, statusBanner.life - dt);
 
     if (mode === "playing") {
+      if (pendingPulse) {
+        pendingPulse = false;
+        processMagneticForceInUpdate();
+      }
       player.cooldown = Math.max(0, player.cooldown - dt);
       if (player.cooldown <= 0) {
         if (keys.has("arrowup")) tryMovePlayer(0, -1);
@@ -780,7 +825,26 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
       ctx.fillText(t.label || `Target ${t.id || ""}`, cx, t.r * TILE + 5);
+      // Status banner showing magnetic action result on screen
+    if (statusBanner.life > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, statusBanner.life * 2);
+      ctx.font = "700 13px system-ui, sans-serif";
+      const tw = ctx.measureText(statusBanner.text).width + 24;
+      drawRoundedRect(LOGICAL_WIDTH / 2 - tw / 2, 14, tw, 28, 8);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = statusBanner.color;
+      ctx.stroke();
+      ctx.fillStyle = statusBanner.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(statusBanner.text, LOGICAL_WIDTH / 2, 28);
       ctx.restore();
+    }
+
+    ctx.restore();
     }
 
     // Magnetic field tethers
@@ -803,7 +867,26 @@
       ctx.moveTo(px, py);
       ctx.lineTo(bx, by);
       ctx.stroke();
+      // Status banner showing magnetic action result on screen
+    if (statusBanner.life > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, statusBanner.life * 2);
+      ctx.font = "700 13px system-ui, sans-serif";
+      const tw = ctx.measureText(statusBanner.text).width + 24;
+      drawRoundedRect(LOGICAL_WIDTH / 2 - tw / 2, 14, tw, 28, 8);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = statusBanner.color;
+      ctx.stroke();
+      ctx.fillStyle = statusBanner.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(statusBanner.text, LOGICAL_WIDTH / 2, 28);
       ctx.restore();
+    }
+
+    ctx.restore();
     }
 
     // Walls
@@ -858,7 +941,26 @@
           ? fieldColor
           : "#cbd5e1";
       ctx.stroke();
+      // Status banner showing magnetic action result on screen
+    if (statusBanner.life > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, statusBanner.life * 2);
+      ctx.font = "700 13px system-ui, sans-serif";
+      const tw = ctx.measureText(statusBanner.text).width + 24;
+      drawRoundedRect(LOGICAL_WIDTH / 2 - tw / 2, 14, tw, 28, 8);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = statusBanner.color;
+      ctx.stroke();
+      ctx.fillStyle = statusBanner.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(statusBanner.text, LOGICAL_WIDTH / 2, 28);
       ctx.restore();
+    }
+
+    ctx.restore();
 
       ctx.fillStyle = b.state === "completed" ? "#78350f" : "#1e293b";
       const inset = 9;
@@ -883,7 +985,26 @@
       ctx.beginPath();
       ctx.arc(rg.x, rg.y, rg.radius, 0, Math.PI * 2);
       ctx.stroke();
+      // Status banner showing magnetic action result on screen
+    if (statusBanner.life > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, statusBanner.life * 2);
+      ctx.font = "700 13px system-ui, sans-serif";
+      const tw = ctx.measureText(statusBanner.text).width + 24;
+      drawRoundedRect(LOGICAL_WIDTH / 2 - tw / 2, 14, tw, 28, 8);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = statusBanner.color;
+      ctx.stroke();
+      ctx.fillStyle = statusBanner.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(statusBanner.text, LOGICAL_WIDTH / 2, 28);
       ctx.restore();
+    }
+
+    ctx.restore();
     }
 
     // Player Magnet Emitter
@@ -894,6 +1015,25 @@
     ctx.beginPath();
     ctx.arc(px, py, 19, 0, Math.PI * 2);
     ctx.fill();
+    // Status banner showing magnetic action result on screen
+    if (statusBanner.life > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, statusBanner.life * 2);
+      ctx.font = "700 13px system-ui, sans-serif";
+      const tw = ctx.measureText(statusBanner.text).width + 24;
+      drawRoundedRect(LOGICAL_WIDTH / 2 - tw / 2, 14, tw, 28, 8);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = statusBanner.color;
+      ctx.stroke();
+      ctx.fillStyle = statusBanner.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(statusBanner.text, LOGICAL_WIDTH / 2, 28);
+      ctx.restore();
+    }
+
     ctx.restore();
 
     ctx.fillStyle = "#0b1220";
@@ -915,7 +1055,26 @@
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       ctx.fill();
+      // Status banner showing magnetic action result on screen
+    if (statusBanner.life > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, statusBanner.life * 2);
+      ctx.font = "700 13px system-ui, sans-serif";
+      const tw = ctx.measureText(statusBanner.text).width + 24;
+      drawRoundedRect(LOGICAL_WIDTH / 2 - tw / 2, 14, tw, 28, 8);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = statusBanner.color;
+      ctx.stroke();
+      ctx.fillStyle = statusBanner.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(statusBanner.text, LOGICAL_WIDTH / 2, 28);
       ctx.restore();
+    }
+
+    ctx.restore();
     }
 
     // First-interaction hint (removed permanently after the first successful block move)
@@ -938,6 +1097,44 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(hintText, hx, hy - 1 + floatY);
+      // Status banner showing magnetic action result on screen
+    if (statusBanner.life > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, statusBanner.life * 2);
+      ctx.font = "700 13px system-ui, sans-serif";
+      const tw = ctx.measureText(statusBanner.text).width + 24;
+      drawRoundedRect(LOGICAL_WIDTH / 2 - tw / 2, 14, tw, 28, 8);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = statusBanner.color;
+      ctx.stroke();
+      ctx.fillStyle = statusBanner.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(statusBanner.text, LOGICAL_WIDTH / 2, 28);
+      ctx.restore();
+    }
+
+    ctx.restore();
+    }
+
+    // Status banner showing magnetic action result on screen
+    if (statusBanner.life > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, statusBanner.life * 2);
+      ctx.font = "700 13px system-ui, sans-serif";
+      const tw = ctx.measureText(statusBanner.text).width + 24;
+      drawRoundedRect(LOGICAL_WIDTH / 2 - tw / 2, 14, tw, 28, 8);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = statusBanner.color;
+      ctx.stroke();
+      ctx.fillStyle = statusBanner.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(statusBanner.text, LOGICAL_WIDTH / 2, 28);
       ctx.restore();
     }
 
