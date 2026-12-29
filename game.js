@@ -181,10 +181,11 @@
             position: { c, r, x: c * TILE, y: r * TILE },
             shape: "rounded-rect",
             state: "closed",
-            reset: { c, r, x: c * TILE, y: r * TILE, state: "closed" },
+            reset: { c, r, x: c * TILE, y: r * TILE, state: "closed", closed: true },
             c,
             r,
-            closed: true
+            closed: true,
+            warning: false
           });
         } else if (ch === "T") {
           const targetNum = targets.length + 1;
@@ -385,6 +386,11 @@
       t.state = t.reset.state;
       t.position = { ...t.reset };
     }
+    for (const sw of shiftingWalls) {
+      sw.closed = sw.reset.closed;
+      sw.state = sw.reset.state;
+      sw.warning = false;
+    }
     moves = 0;
     levelElapsed = 0;
     levelCleared = false;
@@ -479,14 +485,31 @@
         color,
         life: 1.4
       };
-      // Shift stage geometry every shiftInterval pulses on Level 2+
+      // Shift stage geometry with visible warning, active interval, and recovery window
       const def = LEVELS[levelIndex];
-      if (def.shiftInterval > 0 && moves % def.shiftInterval === 0) {
-        for (const sw of shiftingWalls) {
-          sw.closed = !sw.closed;
-          sw.state = sw.closed ? "closed" : "open";
+      if (def.shiftInterval > 0) {
+        const phase = moves % def.shiftInterval;
+        if (phase === 0) {
+          for (const sw of shiftingWalls) {
+            sw.closed = !sw.closed;
+            sw.warning = false;
+            sw.state = sw.closed ? "closed" : "open";
+          }
+          statusBanner = {
+            text: shiftingWalls[0]?.closed ? "ACTIVE: Gates closed" : "RECOVERY: Gates open",
+            color: shiftingWalls[0]?.closed ? "#a78bfa" : "#34d399",
+            life: 1.4
+          };
+        } else if (phase === def.shiftInterval - 1) {
+          for (const sw of shiftingWalls) {
+            sw.warning = true;
+          }
+          statusBanner = { text: "WARNING: Gates shifting next pulse!", color: "#fbbf24", life: 1.4 };
+        } else {
+          for (const sw of shiftingWalls) {
+            sw.warning = false;
+          }
         }
-        statusBanner = { text: "STAGE SHIFTED!", color: "#a78bfa", life: 1.4 };
       }
       updateHUD();
       checkWin();
@@ -1055,24 +1078,26 @@
       ctx.fillRect(x + 6, y + 5, TILE - 12, 4);
     }
 
-    // Shifting Stage Geometry (Level 2+)
+    // Shifting Stage Geometry (Level 2+: active / warning / recovery)
     for (const sw of shiftingWalls) {
       const x = sw.c * TILE;
       const y = sw.r * TILE;
       ctx.save();
       drawRoundedRect(x + 4, y + 4, TILE - 8, TILE - 8, 8);
       if (sw.closed) {
-        ctx.fillStyle = "#3b2f5c";
+        ctx.fillStyle = sw.warning ? "#4c1d95" : "#3b2f5c";
         ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = "#a78bfa";
+        ctx.lineWidth = sw.warning ? 3 : 2;
+        ctx.strokeStyle = sw.warning ? "#fbbf24" : "#a78bfa";
         ctx.stroke();
       } else {
-        ctx.fillStyle = "rgba(167, 139, 250, 0.08)";
+        ctx.fillStyle = sw.warning
+          ? "rgba(251, 191, 36, 0.14)"
+          : "rgba(52, 211, 153, 0.08)";
         ctx.fill();
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = sw.warning ? 2.5 : 1.5;
         ctx.setLineDash([5, 5]);
-        ctx.strokeStyle = "rgba(167, 139, 250, 0.5)";
+        ctx.strokeStyle = sw.warning ? "#fbbf24" : "rgba(52, 211, 153, 0.6)";
         ctx.stroke();
       }
       ctx.restore();
