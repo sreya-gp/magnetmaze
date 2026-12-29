@@ -121,6 +121,10 @@
   let statusBanner = { text: "", color: "#38bdf8", life: 0 };
 
   const keys = new Set();
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // Map client pointer coordinates into 960x540 logical canvas space
   function mapPointerToCanvas(clientX, clientY, rect = canvas.getBoundingClientRect()) {
@@ -470,11 +474,16 @@
         block.c = nextC;
         block.r = nextR;
         movedAny = true;
-        spawnParticles(block.x + TILE / 2, block.y + TILE / 2, color, 8, 85);
+        if (!prefersReducedMotion) {
+          spawnParticles(block.x + TILE / 2, block.y + TILE / 2, color, 8, 85);
+        }
       } else {
         blockedAny = true;
-        shakeTime = 0.08;
-        spawnParticles(block.x + TILE / 2, block.y + TILE / 2, "#fbbf24", 4, 50);
+        block.invalidFlash = 0.4;
+        if (!prefersReducedMotion) {
+          shakeTime = 0.08;
+          spawnParticles(block.x + TILE / 2, block.y + TILE / 2, "#ef4444", 4, 50);
+        }
       }
     }
 
@@ -838,7 +847,7 @@
       }
     }
 
-    const lerp = Math.min(1, dt * 15);
+    const lerp = prefersReducedMotion ? 1 : Math.min(1, dt * 15);
     player.x += (player.gx * TILE - player.x) * lerp;
     player.y += (player.gy * TILE - player.y) * lerp;
     player.position.c = player.gx;
@@ -854,6 +863,7 @@
     for (const b of blocks) {
       b.x += (b.c * TILE - b.x) * lerp;
       b.y += (b.r * TILE - b.y) * lerp;
+      if (b.invalidFlash > 0) b.invalidFlash = Math.max(0, b.invalidFlash - dt);
       b.position.c = b.c;
       b.position.r = b.r;
       b.position.x = b.x;
@@ -1142,10 +1152,12 @@
       drawRoundedRect(x, y, s, s, 9);
       ctx.fillStyle = grad;
       ctx.fill();
-      ctx.lineWidth = b.state === "selected" ? 3 : 2;
+      ctx.lineWidth = b.invalidFlash > 0 || b.state === "selected" || b.state === "completed" ? 3 : 2;
       ctx.strokeStyle =
-        b.state === "completed"
-          ? "#fef3c7"
+        b.invalidFlash > 0
+          ? "#ef4444"
+          : b.state === "completed"
+          ? "#34d399"
           : b.state === "selected"
           ? fieldColor
           : "#cbd5e1";
