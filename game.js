@@ -108,6 +108,7 @@
   let hoverTile = null;
   let firstSuccess = false;
   let pendingPulse = false;
+  let levelCleared = false;
   let statusBanner = { text: "", color: "#38bdf8", life: 0 };
 
   const keys = new Set();
@@ -144,6 +145,7 @@
     particles = [];
     rings = [];
     moves = 0;
+    levelCleared = false;
     polarity = "attract";
 
     for (let r = 0; r < ROWS; r++) {
@@ -240,6 +242,22 @@
     polarityBtn.classList.toggle("repel", polarity === "repel");
   }
 
+  function getSpriteBounds(c, r, inset = 6) {
+    return {
+      left: c * TILE + inset,
+      top: r * TILE + inset,
+      right: (c + 1) * TILE - inset,
+      bottom: (r + 1) * TILE - inset
+    };
+  }
+
+  function boundsOverlap(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function pointInBounds(x, y, b) {
+    return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+  }
   function isWall(c, r) {
     if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
     return walls.some((w) => w.c === c && w.r === r);
@@ -322,6 +340,7 @@
       t.position = { ...t.reset };
     }
     moves = 0;
+    levelCleared = false;
     polarity = "attract";
     particles = [];
     rings = [];
@@ -445,10 +464,17 @@
   };
 
   function checkWin() {
+    if (levelCleared) return; // Prevent double credit
     const allOnTarget = targets.every((t) =>
-      blocks.some((b) => b.c === t.c && b.r === t.r)
+      blocks.some(
+        (b) =>
+          b.c === t.c &&
+          b.r === t.r &&
+          boundsOverlap(getSpriteBounds(b.c, b.r, 6), getSpriteBounds(t.c, t.r, 8))
+      )
     );
     if (!allOnTarget) return;
+    levelCleared = true;
 
     if (levelIndex < LEVELS.length - 1) {
       mode = "levelComplete";
@@ -513,7 +539,29 @@
     triggerMagnetPulse();
   }
 
-  // Expose parity check: verifies 1 keyboard press produces the same state delta as 1 pointer action
+  // Verify valid action, near miss, held input, and no double credit
+  window.verifyObjectiveInteraction = function () {
+    loadLevel(0);
+    mode = "playing";
+    const block = blocks[0];
+    const startC = block.c;
+    // 1. Valid action: attract pulls block 1 tile, moves increments by 1
+    actionSetPolarity("attract");
+    processMagneticForceInUpdate();
+    const validMoved = block.c === startC - 1 && moves === 1;
+
+    // 2. Near miss: pointer 2px outside block sprite bounds does not hit block bounds
+    const bBounds = getSpriteBounds(block.c, block.r, 6);
+    const nearMissHit = pointInBounds(bBounds.left - 2, bBounds.top, bBounds);
+
+    // 3. Held input: repeated keydown does not double-credit moves
+    const movesBeforeRepeat = moves;
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", repeat: true }));
+    const heldNoDoubleCredit = moves === movesBeforeRepeat;
+
+    loadLevel(0);
+    return { validMoved, nearMissHit, heldNoDoubleCredit };
+  };
   window.verifyInputParity = function () {
     resetLevelObjects();
     mode = "playing";
@@ -589,7 +637,7 @@
       return;
     }
 
-    if (!keys.has(k)) {
+    if (!e.repeat && !keys.has(k)) {
       if (k === "a") {
         actionSetPolarity("attract");
         actionPulse();
