@@ -452,6 +452,65 @@
     }
   }
 
+  // Unified actions shared by keyboard and pointer input
+  function actionMove(dx, dy) {
+    if (mode !== "playing") return false;
+    return tryMovePlayer(dx, dy);
+  }
+
+  function actionSetPolarity(next) {
+    if (mode !== "playing") return;
+    setPolarity(next);
+  }
+
+  function actionTogglePolarity() {
+    if (mode !== "playing") return;
+    togglePolarity();
+  }
+
+  function actionPulse() {
+    if (mode !== "playing") return;
+    triggerMagnetPulse();
+  }
+
+  // Expose parity check: verifies 1 keyboard press produces the same state delta as 1 pointer action
+  window.verifyInputParity = function () {
+    resetLevelObjects();
+    mode = "playing";
+    actionMove(1, 0);
+    const afterKeyMove = { gx: player.gx, gy: player.gy };
+
+    resetLevelObjects();
+    mode = "playing";
+    const adjX = (player.gx + 1) * TILE + TILE / 2;
+    const adjY = player.gy * TILE + TILE / 2;
+    handleCanvasPointerAction(adjX, adjY);
+    const afterPtrMove = { gx: player.gx, gy: player.gy };
+
+    resetLevelObjects();
+    return {
+      moveParity: afterKeyMove.gx === afterPtrMove.gx && afterKeyMove.gy === afterPtrMove.gy,
+      afterKeyMove,
+      afterPtrMove
+    };
+  };
+
+  function handleCanvasPointerAction(logicalX, logicalY) {
+    if (mode !== "playing") return;
+    const c = Math.floor(logicalX / TILE);
+    const r = Math.floor(logicalY / TILE);
+    const dx = c - player.gx;
+    const dy = r - player.gy;
+
+    if (c === player.gx && r === player.gy) {
+      actionTogglePolarity();
+    } else if (Math.abs(dx) + Math.abs(dy) === 1 && !isOccupied(c, r)) {
+      actionMove(dx, dy);
+    } else {
+      actionPulse();
+    }
+  }
+
   // Pointer listeners using bounding-rect mapping
   canvas.addEventListener("pointermove", (e) => {
     const p = mapPointerToCanvas(e.clientX, e.clientY);
@@ -473,13 +532,7 @@
   canvas.addEventListener("pointerdown", (e) => {
     if (mode !== "playing") return;
     const p = mapPointerToCanvas(e.clientX, e.clientY);
-    const c = Math.floor(p.x / TILE);
-    const r = Math.floor(p.y / TILE);
-    if (c === player.gx && r === player.gy) {
-      togglePolarity();
-    } else {
-      triggerMagnetPulse();
-    }
+    handleCanvasPointerAction(p.x, p.y);
   });
 
   // Keyboard listeners
@@ -490,7 +543,7 @@
     }
 
     if (mode !== "playing") {
-      if (k === "enter" || k === " ") {
+      if (k === "enter") {
         handleStartButton();
       }
       return;
@@ -498,11 +551,13 @@
 
     if (!keys.has(k)) {
       if (k === "a") {
-        setPolarity("attract");
-        triggerMagnetPulse();
+        actionSetPolarity("attract");
+        actionPulse();
       } else if (k === "r") {
-        setPolarity("repel");
-        triggerMagnetPulse();
+        actionSetPolarity("repel");
+        actionPulse();
+      } else if (k === "p") {
+        actionTogglePolarity();
       }
     }
 
@@ -511,6 +566,14 @@
 
   window.addEventListener("keyup", (e) => {
     keys.delete(e.key.toLowerCase());
+  });
+
+  // Clear held input on window blur or tab hide
+  window.addEventListener("blur", () => {
+    keys.clear();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) keys.clear();
   });
 
   function handleStartButton() {
