@@ -498,6 +498,7 @@
     );
     if (!allOnTarget) return;
     levelCleared = true;
+    updateHUD(); // Freeze readout at exact completion state
 
     if (levelIndex < LEVELS.length - 1) {
       mode = "levelComplete";
@@ -664,9 +665,11 @@
       if (k === "a") {
         actionSetPolarity("attract");
         actionPulse();
-      } else if (k === "r") {
+      } else if (k === "d") {
         actionSetPolarity("repel");
         actionPulse();
+      } else if (k === "r") {
+        resetLevelObjects("Voluntary retry (R)");
       } else if (k === " ") {
         actionSetPolarity("neutral");
         statusBanner = { text: "NEUTRAL: Magnet off", color: "#94a3b8", life: 1.0 };
@@ -705,7 +708,7 @@
     if (mode === "playing") togglePolarity();
   });
   restartBtn.addEventListener("click", () => {
-    resetLevelObjects();
+    resetLevelObjects("Voluntary retry");
     if (mode !== "playing") {
       mode = "playing";
       hideOverlay();
@@ -719,7 +722,7 @@
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
     if (statusBanner.life > 0) statusBanner.life = Math.max(0, statusBanner.life - dt);
 
-    if (mode === "playing") {
+    if (mode === "playing" && !levelCleared) {
       levelElapsed += dt;
       timeDisplay.textContent = formatTime(levelElapsed);
       if (pendingPulse) {
@@ -1164,7 +1167,7 @@
 
     // First-interaction hint (removed permanently after the first successful block move)
     if (mode === "playing" && !firstSuccess && aligned.length > 0) {
-      const hintText = "Press A to pull · R to push";
+      const hintText = "Press A to pull · D to push · Space neutral";
       const hx = (player.x + aligned[0].block.x + TILE) / 2;
       const hy = Math.min(player.y, aligned[0].block.y) - 18;
       ctx.save();
